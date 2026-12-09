@@ -29,6 +29,15 @@ from datetime import datetime, timedelta, timezone
 import requests
 from bs4 import BeautifulSoup
 
+# curl_cffi imite l'empreinte TLS d'un vrai Chrome (contourne souvent le 403
+# de Cloudflare). Repli sur requests si la bibliotheque n'est pas installee.
+try:
+    from curl_cffi import requests as http
+    OPTIONS_HTTP = {"impersonate": "chrome"}
+except ImportError:
+    http = requests
+    OPTIONS_HTTP = {}
+
 from bucket_utils import nom_fichier
 from dedup_cache import charger_cache, sauvegarder_cache, marquer_traite
 from git_utils import git_commit_et_push
@@ -121,7 +130,12 @@ def extraire_impact(element):
 
 
 def recuperer_liens_articles(maintenant):
-    reponse = requests.get(URL_LISTE, headers=HEADERS, timeout=15)
+    if OPTIONS_HTTP:
+        # Avec l'imitation de Chrome, on laisse la bibliotheque gerer les en-tetes
+        reponse = http.get(URL_LISTE, headers={"Accept-Language": HEADERS["Accept-Language"]},
+                           timeout=15, **OPTIONS_HTTP)
+    else:
+        reponse = http.get(URL_LISTE, headers=HEADERS, timeout=15)
     reponse.raise_for_status()
     soup = BeautifulSoup(reponse.text, "html.parser")
 
@@ -203,7 +217,7 @@ def cycle():
 
     try:
         toutes_les_news, total_brut = recuperer_liens_articles(maintenant)
-    except requests.exceptions.RequestException as e:
+    except Exception as e:
         print(f"Erreur lors de la recuperation de la page news : {e}")
         return
 
